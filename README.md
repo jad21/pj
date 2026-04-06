@@ -130,7 +130,7 @@ En `~/.bashrc`:
 ```bash
 if command -v pj >/dev/null 2>&1; then
   source <(pj completion bash)
-  alias pg='pj'
+  alias repo='pj'
 fi
 ```
 
