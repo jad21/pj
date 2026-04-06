@@ -20,6 +20,34 @@ Repositorio: `https://github.com/jad21/pj.git`
 
 ## Instalacion
 
+### Instalacion rapida (sin clone)
+
+```bash
+go install github.com/jad21/pj/cmd/pj@latest
+```
+
+Verificar:
+
+```bash
+pj --help
+```
+
+### Desde Git
+
+```bash
+git clone https://github.com/jad21/pj.git
+cd pj
+go install ./cmd/pj
+```
+
+Si `pj` no se encuentra en la terminal, agregar el binario de Go al `PATH`:
+
+```bash
+export PATH="$PATH:$(go env GOPATH)/bin"
+```
+
+### Desde el codigo local
+
 Desde el root del proyecto:
 
 ```bash
@@ -169,4 +197,3 @@ source ~/.bashrc
 ## Licencia
 
 Este proyecto se distribuye bajo licencia MIT. Ver `LICENSE`.
-
