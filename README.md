@@ -26,6 +26,18 @@ Repositorio: `https://github.com/jad21/pj.git`
 go install github.com/jad21/pj/cmd/pj@latest
 ```
 
+### Instalacion con Goblin
+
+```bash
+curl -sf https://goblin.run/github.com/jad21/pj | CMD_PATH="/cmd/pj" sh
+```
+
+Opcional (sin sudo, instala en el home):
+
+```bash
+curl -sf https://goblin.run/github.com/jad21/pj | CMD_PATH="/cmd/pj" PREFIX="$HOME/.local/bin" sh
+```
+
 Verificar:
 
 ```bash
