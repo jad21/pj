@@ -1,0 +1,19 @@
+# Binaries
+pj
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Build and coverage artifacts
+*.test
+*.out
+coverage.out
+
+# Local editor and OS files
+.DS_Store
+.idea/
+.vscode/
+
+# Runtime/local data
+*.db
