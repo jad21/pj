@@ -1,0 +1,171 @@
+# pj
+
+Control de proyectos locales en Go con TUI interactiva, cache local y comandos rapidos.
+
+[![Go](https://img.shields.io/badge/Go-1.22-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Repo](https://img.shields.io/badge/Repositorio-jad21%2Fpj-181717?logo=github)](https://github.com/jad21/pj)
+[![Stars](https://img.shields.io/github/stars/jad21/pj?style=social)](https://github.com/jad21/pj)
+
+Repositorio: `https://github.com/jad21/pj.git`
+
+`pj` esta pensado para el flujo diario: registrar proyectos, buscarlos en una vista bonita y entrar rapido a trabajar.
+
+## Que resuelve
+
+- Catalogo local de proyectos con persistencia (`bbolt`, sin servidor).
+- Busqueda y filtro en TUI con datos de Git y tamano.
+- Acceso rapido por nombre (`pj <name>`).
+- Operaciones de mantenimiento (`add`, `del`, `rename`, limpieza de caches pesados).
+- Inicio rapido: muestra cache primero y refresca metadatos en segundo plano.
+
+## Instalacion
+
+Desde el root del proyecto:
+
+```bash
+go build -o "$GOPATH/bin/pj" ./cmd/pj
+```
+
+Verificar:
+
+```bash
+pj --help
+```
+
+## Uso rapido
+
+### Registrar proyectos
+
+```bash
+# Agrega el directorio actual
+pj add .
+
+# Agrega varios paths de una vez
+pj add ~/codes/app1 ~/codes/app2 /tmp/demo
+
+# Agrega todos los subdirectorios inmediatos
+pj add -a .
+
+# Agrega subdirectorios de varias bases
+pj add -a ~/codes ~/work
+```
+
+### Listar y refrescar
+
+```bash
+# Lista usando cache (rapido)
+pj list
+
+# Fuerza recalc de branch/commit/size antes de listar
+pj list --refresh
+```
+
+### Renombrar y eliminar
+
+```bash
+pj rename viejo nuevo
+pj del nuevo
+pj del /ruta/absoluta/del/proyecto
+```
+
+### Entrar por nombre
+
+```bash
+# Interactivo: abre shell dentro del proyecto
+pj catalog
+
+# Solo path (scripts, pipes, subshell)
+pj catalog --path
+pj catalog -p
+
+# Ejemplo clasico para cd
+cd "$(pj catalog --path)"
+```
+
+## TUI
+
+Ejecuta:
+
+```bash
+pj
+```
+
+La TUI muestra columnas:
+
+- `NAME`
+- `BRANCH`
+- `COMMIT`
+- `LAST UPDATED`
+- `SIZE` (humano)
+- `PATH`
+
+### Atajos
+
+| Accion | Tecla |
+|---|---|
+| Buscar/filter | Escribir |
+| Limpiar filtro / salir | `Esc` |
+| Navegar | Flechas / rueda |
+| Abrir shell en proyecto | `Enter` |
+| Limpiar carpetas pesadas | `Ctrl+L` |
+| Ordenar por columna | Clic en titulo o `F1..F6` |
+| Invertir orden | `Ctrl+R` |
+| Salir | `Esc` o `Ctrl+C` |
+
+### Limpieza desde TUI
+
+La accion de limpieza elimina, en la raiz del proyecto seleccionado:
+
+- `.venv`
+- `venv`
+- `node_modules`
+- `.cache`
+
+Luego recalcula y guarda el tamano actualizado.
+
+## Autocompletado (bash)
+
+En `~/.bashrc`:
+
+```bash
+if command -v pj >/dev/null 2>&1; then
+  source <(pj completion bash)
+  alias pg='pj'
+fi
+```
+
+El proyecto ya soporta completion de nombres para `pj`/`pg` leyendo cache (`pj names --cached`) para que TAB responda rapido.
+
+Recargar shell:
+
+```bash
+source ~/.bashrc
+```
+
+## Rendimiento
+
+- `pj` (TUI) inicia con datos en cache y actualiza metadatos en segundo plano.
+- `pj list` usa cache por defecto.
+- `pj list --refresh` recalcula todo cuando hace falta precision inmediata.
+- Completion de nombres consulta cache, no recalcula metadatos.
+
+## Persistencia
+
+- DB: `$XDG_DATA_HOME/pj/projects.db`
+- Fallback: `~/.local/share/pj/projects.db`
+
+## Reglas importantes
+
+- No duplica proyectos por path.
+- Tambien evita duplicados por symlink (`EvalSymlinks`).
+- Los paths bajo home se muestran compactados como `~/...` en listados/TUI.
+
+## Stack
+
+- Go + Cobra (CLI)
+- Bubble Tea + Lip Gloss (TUI)
+- bbolt (DB local)
+
+---
+
+Si quiere extenderse, un siguiente paso natural es agregar tests unitarios para `add` multipath, deduplicacion por symlink y modo `--refresh`.
