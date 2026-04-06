@@ -37,7 +37,7 @@ func NewRootCmd() *cobra.Command {
 
 			name := strings.TrimSpace(args[0])
 			if name == "" {
-				return fmt.Errorf("name is required")
+				return fmt.Errorf("el nombre es obligatorio")
 			}
 
 			var project model.Project
@@ -56,7 +56,7 @@ func NewRootCmd() *cobra.Command {
 			})
 			if err != nil {
 				if errors.Is(err, store.ErrNotFound) {
-					return fmt.Errorf("project %q not found", name)
+					return fmt.Errorf("proyecto %q no encontrado", name)
 				}
 				return err
 			}
@@ -123,14 +123,14 @@ func newDelCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := strings.TrimSpace(args[0])
 			if target == "" {
-				return fmt.Errorf("name or path is required")
+				return fmt.Errorf("el nombre o la ruta son obligatorios")
 			}
 
 			return withStore(func(st *store.BoltStore) error {
 				if ok, err := st.DeleteByName(target); err != nil {
 					return err
 				} else if ok {
-					fmt.Fprintf(cmd.OutOrStdout(), "deleted %s\n", target)
+					fmt.Fprintf(cmd.OutOrStdout(), "eliminado %s\n", target)
 					return nil
 				}
 
@@ -142,11 +142,11 @@ func newDelCmd() *cobra.Command {
 				if ok, err := st.DeleteByPath(path); err != nil {
 					return err
 				} else if ok {
-					fmt.Fprintf(cmd.OutOrStdout(), "deleted %s\n", displayPath(path))
+					fmt.Fprintf(cmd.OutOrStdout(), "eliminado %s\n", displayPath(path))
 					return nil
 				}
 
-				return fmt.Errorf("project %q not found by name or path", target)
+				return fmt.Errorf("proyecto %q no encontrado por nombre o ruta", target)
 			})
 		},
 	}
@@ -163,7 +163,7 @@ func newRenameCmd() *cobra.Command {
 			oldName := strings.TrimSpace(args[0])
 			newName := strings.TrimSpace(args[1])
 			if oldName == "" || newName == "" {
-				return fmt.Errorf("old and new names are required")
+				return fmt.Errorf("los nombres anterior y nuevo son obligatorios")
 			}
 
 			return withStore(func(st *store.BoltStore) error {
@@ -309,7 +309,7 @@ func openShellInPath(path string) error {
 	command.Env = os.Environ()
 
 	if err := command.Run(); err != nil {
-		return fmt.Errorf("open shell in %s: %w", path, err)
+		return fmt.Errorf("abrir shell en %s: %w", path, err)
 	}
 
 	return nil
@@ -525,15 +525,15 @@ func addPreparedBatch(cmd *cobra.Command, prepared []model.Project, showSummary 
 			if !added {
 				skippedCount++
 				if showSummary {
-					fmt.Fprintf(cmd.OutOrStdout(), "already tracked as %s (%s)\n", existingName, pathView)
+					fmt.Fprintf(cmd.OutOrStdout(), "ya registrado como %s (%s)\n", existingName, pathView)
 				} else {
-					fmt.Fprintf(cmd.OutOrStdout(), "already tracked as %s\n", existingName)
+					fmt.Fprintf(cmd.OutOrStdout(), "ya registrado como %s\n", existingName)
 				}
 				continue
 			}
 
 			addedCount++
-			fmt.Fprintf(cmd.OutOrStdout(), "added %s -> %s\n", prepared[i].Name, pathView)
+			fmt.Fprintf(cmd.OutOrStdout(), "agregado %s -> %s\n", prepared[i].Name, pathView)
 		}
 
 		if showSummary {
@@ -640,7 +640,7 @@ func withStoreReadOnly(fn func(st *store.BoltStore) error) error {
 func uniqueName(st *store.BoltStore, base string) (string, error) {
 	base = strings.TrimSpace(base)
 	if base == "" || base == string(filepath.Separator) {
-		base = "project"
+		base = "proyecto"
 	}
 
 	if _, err := st.GetByName(base); errors.Is(err, store.ErrNotFound) {
@@ -679,7 +679,7 @@ func normalizePath(raw string, requireDir bool) (string, error) {
 			return "", err
 		}
 		if !info.IsDir() {
-			return "", fmt.Errorf("%s is not a directory", abs)
+			return "", fmt.Errorf("%s no es un directorio", abs)
 		}
 	}
 

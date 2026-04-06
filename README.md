@@ -166,6 +166,7 @@ source ~/.bashrc
 - Bubble Tea + Lip Gloss (TUI)
 - bbolt (DB local)
 
----
+## Licencia
 
-Si quiere extenderse, un siguiente paso natural es agregar tests unitarios para `add` multipath, deduplicacion por symlink y modo `--refresh`.
+Este proyecto se distribuye bajo licencia MIT. Ver `LICENSE`.
+

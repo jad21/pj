@@ -13,9 +13,9 @@ import (
 )
 
 var (
-	ErrNotFound   = errors.New("project not found")
-	ErrNameExists = errors.New("project name already exists")
-	ErrPathExists = errors.New("project path already exists")
+	ErrNotFound   = errors.New("proyecto no encontrado")
+	ErrNameExists = errors.New("el nombre del proyecto ya existe")
+	ErrPathExists = errors.New("la ruta del proyecto ya existe")
 )
 
 var (
@@ -85,10 +85,10 @@ func (s *BoltStore) Close() error {
 
 func (s *BoltStore) Add(p model.Project) error {
 	if p.Name == "" {
-		return fmt.Errorf("name is required")
+		return fmt.Errorf("el nombre es obligatorio")
 	}
 	if p.Path == "" {
-		return fmt.Errorf("path is required")
+		return fmt.Errorf("la ruta es obligatoria")
 	}
 
 	return s.db.Update(func(tx *bbolt.Tx) error {
@@ -239,7 +239,7 @@ func (s *BoltStore) DeleteByPath(path string) (bool, error) {
 
 func (s *BoltStore) Rename(oldName, newName string) error {
 	if oldName == "" || newName == "" {
-		return fmt.Errorf("old and new name are required")
+		return fmt.Errorf("los nombres anterior y nuevo son obligatorios")
 	}
 
 	return s.db.Update(func(tx *bbolt.Tx) error {
