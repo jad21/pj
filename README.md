@@ -23,7 +23,7 @@ Repositorio: `https://github.com/jad21/pj.git`
 ### Instalacion rapida (sin clone)
 
 ```bash
-go install github.com/jad21/pj/cmd/pj@latest
+go install github.com/jad21/pj/cmd/pj@v0.1.1
 ```
 
 ### Instalacion con Goblin
