@@ -57,12 +57,15 @@ Regla:
 
 Si existen, son la fuente de verdad local del repositorio.
 
-### Resolucion MCP `kn`
-Cuando el usuario use `kn.<name>` o `#<name>`, resolver con esta prioridad:
-1. `resources/read` con `uri: "knowledge:///document/<name>"`
-2. Si no existe: `tools/call` con `name: "kn_get"` y `arguments: [name:<name>]` (sin id)
+### Skill obligatoria MCP `kn`
+La resolucion de `kn.<name>` o `#<name>` se considera una **skill operativa obligatoria**.
+
+Flujo obligatorio de ejecucion:
+1. `resources/read` con `uri: "knowledge:///document/<name>"`.
+2. Si no existe: `tools/call` con `name: "kn_get"` y `arguments: [name:<name>]` (sin id).
 
 Reglas:
 - Ambas formas (`kn.<name>` y `#<name>`) se normalizan al mismo `<name>`.
 - Esta convencion aplica aunque el usuario no escriba explicitamente `kn_get`.
 - No se permiten rutas alternativas para `kn.<name>` ni `#<name>`.
+- No se omite este flujo; siempre se ejecuta como skill al detectar `kn.<name>` o `#<name>`.
