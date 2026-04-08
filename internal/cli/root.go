@@ -32,7 +32,7 @@ func NewRootCmd() *cobra.Command {
 		Args:         cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
-				return runTUI(cmd, pathOnly)
+				return runTUI(cmd, pathOnly, "")
 			}
 
 			name := strings.TrimSpace(args[0])
@@ -56,7 +56,23 @@ func NewRootCmd() *cobra.Command {
 			})
 			if err != nil {
 				if errors.Is(err, store.ErrNotFound) {
-					return fmt.Errorf("proyecto %q no encontrado", name)
+					matches, matchErr := projectsMatching(name)
+					if matchErr != nil {
+						return matchErr
+					}
+
+					if len(matches) == 1 {
+						if pathOnly || isOutputPiped() {
+							fmt.Fprintln(cmd.OutOrStdout(), matches[0].Path)
+							return nil
+						}
+						return openShellInPath(matches[0].Path)
+					}
+
+					if pathOnly || isOutputPiped() {
+						return fmt.Errorf("proyecto %q no encontrado", name)
+					}
+					return runTUI(cmd, pathOnly, name)
 				}
 				return err
 			}
@@ -70,14 +86,49 @@ func NewRootCmd() *cobra.Command {
 		},
 	}
 
+	cmd.ValidArgsFunction = completeProjectNames
+
 	cmd.AddCommand(newAddCmd())
 	cmd.AddCommand(newDelCmd())
 	cmd.AddCommand(newRenameCmd())
 	cmd.AddCommand(newListCmd())
 	cmd.AddCommand(newNamesCmd())
+	cmd.AddCommand(newLastCmd())
+	cmd.AddCommand(newTrackCmd())
 	cmd.Flags().BoolVarP(&pathOnly, "path", "p", false, "Imprime solo la ruta y no abre shell")
 
 	return cmd
+}
+
+func completeProjectNames(_ *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if len(args) > 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+
+	projects, err := loadProjectsCached()
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+
+	needle := strings.ToLower(strings.TrimSpace(toComplete))
+	names := make([]string, 0, len(projects))
+	for _, project := range projects {
+		if needle == "" || strings.HasPrefix(strings.ToLower(project.Name), needle) {
+			names = append(names, project.Name)
+		}
+	}
+
+	sort.Strings(names)
+	return names, cobra.ShellCompDirectiveNoFileComp
+}
+
+func projectsMatching(filter string) ([]model.Project, error) {
+	projects, err := loadProjectsCached()
+	if err != nil {
+		return nil, err
+	}
+
+	return tui.FilterProjects(projects, filter), nil
 }
 
 func newAddCmd() *cobra.Command {
@@ -244,7 +295,70 @@ func newNamesCmd() *cobra.Command {
 	return cmd
 }
 
-func runTUI(cmd *cobra.Command, pathOnly bool) error {
+func newLastCmd() *cobra.Command {
+	var pathOnly bool
+
+	cmd := &cobra.Command{
+		Use:   "last",
+		Short: "Abre shell en la ultima ruta usada",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			var lastPath string
+			err := withStoreReadOnly(func(st *store.BoltStore) error {
+				if st == nil {
+					return store.ErrNotFound
+				}
+
+				p, err := st.LastPath()
+				if err != nil {
+					return err
+				}
+
+				lastPath = p
+				return nil
+			})
+			if err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					return fmt.Errorf("no hay ruta previa guardada")
+				}
+				return err
+			}
+
+			if pathOnly || isOutputPiped() {
+				fmt.Fprintln(cmd.OutOrStdout(), lastPath)
+				return nil
+			}
+
+			return openShellInPath(lastPath)
+		},
+	}
+
+	cmd.Flags().BoolVarP(&pathOnly, "path", "p", false, "Imprime solo la ruta y no abre shell")
+
+	return cmd
+}
+
+func newTrackCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:    "__track <path>",
+		Short:  "Guarda ruta activa para sesion siguiente",
+		Hidden: true,
+		Args:   cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			path, err := normalizePath(args[0], false)
+			if err != nil {
+				return err
+			}
+
+			return withStore(func(st *store.BoltStore) error {
+				return st.SaveLastPath(path)
+			})
+		},
+	}
+
+	return cmd
+}
+
+func runTUI(cmd *cobra.Command, pathOnly bool, initialFilter string) error {
 	projects, err := loadProjectsCached()
 	if err != nil {
 		return err
@@ -278,7 +392,7 @@ func runTUI(cmd *cobra.Command, pathOnly bool) error {
 		return startBackgroundRefresh(snapshot)
 	}
 
-	selectedPath, err := tui.Run(projects, cleanFn, refreshFn)
+	selectedPath, err := tui.RunWithFilter(projects, cleanFn, refreshFn, initialFilter)
 	if err != nil {
 		return err
 	}
@@ -296,23 +410,78 @@ func runTUI(cmd *cobra.Command, pathOnly bool) error {
 }
 
 func openShellInPath(path string) error {
+	if err := saveLastPath(path); err != nil {
+		return err
+	}
+
 	shell := strings.TrimSpace(os.Getenv("SHELL"))
 	if shell == "" {
 		shell = "/bin/bash"
 	}
 
-	command := exec.Command(shell)
-	command.Dir = path
+	command := exec.Command(shell, "-ic", shellEnterCommand(path, shell))
 	command.Stdin = os.Stdin
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
-	command.Env = os.Environ()
+	env := os.Environ()
+	if tracker := promptTrackerEnv(shell); tracker != "" {
+		env = append(env, tracker)
+	}
+	command.Env = env
 
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("abrir shell en %s: %w", path, err)
 	}
 
 	return nil
+}
+
+func shellEnterCommand(path string, shell string) string {
+	return fmt.Sprintf("cd %s && exec %s", shellSingleQuote(path), shellSingleQuote(shell))
+}
+
+func shellSingleQuote(value string) string {
+	if value == "" {
+		return "''"
+	}
+
+	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
+}
+
+func saveLastPath(path string) error {
+	normalized, err := normalizePath(path, false)
+	if err != nil {
+		return err
+	}
+
+	return withStore(func(st *store.BoltStore) error {
+		return st.SaveLastPath(normalized)
+	})
+}
+
+func promptTrackerEnv(shell string) string {
+	base := strings.ToLower(filepath.Base(shell))
+	if !strings.Contains(base, "bash") {
+		return ""
+	}
+
+	executable, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+
+	trackerCommand := fmt.Sprintf("\"%s\" __track \"$PWD\" >/dev/null 2>&1", escapeForDoubleQuotes(executable))
+	existing := strings.TrimSpace(os.Getenv("PROMPT_COMMAND"))
+	if existing != "" {
+		trackerCommand = trackerCommand + ";" + existing
+	}
+
+	return "PROMPT_COMMAND=" + trackerCommand
+}
+
+func escapeForDoubleQuotes(value string) string {
+	escaped := strings.ReplaceAll(value, "\\", "\\\\")
+	return strings.ReplaceAll(escaped, "\"", "\\\"")
 }
 
 func isOutputPiped() bool {
@@ -581,7 +750,7 @@ func addPreparedProject(st *store.BoltStore, project *model.Project) (bool, stri
 		return false, existingName, nil
 	}
 
-	name, err := uniqueName(st, filepath.Base(project.Path))
+	name, err := uniqueName(st, project.Path)
 	if err != nil {
 		return false, "", err
 	}
@@ -637,8 +806,8 @@ func withStoreReadOnly(fn func(st *store.BoltStore) error) error {
 	return fn(st)
 }
 
-func uniqueName(st *store.BoltStore, base string) (string, error) {
-	base = strings.TrimSpace(base)
+func uniqueName(st *store.BoltStore, path string) (string, error) {
+	base := strings.TrimSpace(filepath.Base(path))
 	if base == "" || base == string(filepath.Separator) {
 		base = "proyecto"
 	}
@@ -648,6 +817,30 @@ func uniqueName(st *store.BoltStore, base string) (string, error) {
 	} else if err != nil {
 		return "", err
 	}
+
+	candidateBase := base
+	dir := filepath.Dir(path)
+	for {
+		parent := strings.TrimSpace(filepath.Base(dir))
+		if parent == "" || parent == "." || parent == string(filepath.Separator) {
+			break
+		}
+
+		candidateBase = fmt.Sprintf("%s_%s", parent, candidateBase)
+		if _, err := st.GetByName(candidateBase); errors.Is(err, store.ErrNotFound) {
+			return candidateBase, nil
+		} else if err != nil {
+			return "", err
+		}
+
+		nextDir := filepath.Dir(dir)
+		if nextDir == dir {
+			break
+		}
+		dir = nextDir
+	}
+
+	base = candidateBase
 
 	for i := 2; ; i++ {
 		candidate := fmt.Sprintf("%s-%d", base, i)

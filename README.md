@@ -122,6 +122,25 @@ pj catalog -p
 cd "$(pj catalog --path)"
 ```
 
+Si `pj <name>` no encuentra match exacto:
+
+- Si hay una sola coincidencia por filtro, entra directo.
+- Si hay varias (o ninguna), abre la TUI con ese filtro aplicado.
+
+### Reabrir ultima ruta
+
+Sin editar `~/.bashrc`, `pj` guarda la ultima ruta activa y puede reabrirla desde otra sesion:
+
+```bash
+# Abre shell en la ultima ruta guardada
+pj last
+
+# Solo imprime la ruta (para scripts)
+pj last --path
+```
+
+Detalle: en shells `bash`, `pj` actualiza la ruta durante la sesion usando `PROMPT_COMMAND`; en otros shells guarda al menos la ruta inicial al entrar.
+
 ## TUI
 
 Ejecuta:
@@ -148,6 +167,9 @@ La TUI muestra columnas:
 | Navegar | Flechas / rueda |
 | Abrir shell en proyecto | `Enter` |
 | Limpiar carpetas pesadas | `Ctrl+L` |
+| Eliminar proyecto (con confirmacion) | `Ctrl+D` |
+| Renombrar proyecto (dialogo) | `Ctrl+N` |
+| Abrir con opener detectado | `Ctrl+O` |
 | Ordenar por columna | Clic en titulo o `F1..F6` |
 | Invertir orden | `Ctrl+R` |
 | Salir | `Esc` o `Ctrl+C` |

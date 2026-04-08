@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/jad21/pj/internal/disk"
 	pmodel "github.com/jad21/pj/internal/model"
+	"github.com/jad21/pj/internal/store"
 )
 
 const (
@@ -59,24 +61,30 @@ var (
 )
 
 type model struct {
-	projects        []pmodel.Project
-	filtered        []pmodel.Project
-	filter          string
-	cursor          int
-	selected        string
-	width           int
-	height          int
-	quitting        bool
-	status          string
-	confirmingClean bool
-	sortBy          sortColumn
-	sortDesc        bool
-	cleanFn         CleanFunc
-	refreshStream   <-chan RefreshEvent
-	refreshing      bool
-	refreshDone     int
-	refreshTotal    int
-	refreshError    string
+	projects         []pmodel.Project
+	filtered         []pmodel.Project
+	filter           string
+	cursor           int
+	selected         string
+	width            int
+	height           int
+	quitting         bool
+	status           string
+	confirmingClean  bool
+	confirmingDelete bool
+	renaming         bool
+	renameInput      string
+	selectingOpener  bool
+	openerOptions    []string
+	openerCursor     int
+	sortBy           sortColumn
+	sortDesc         bool
+	cleanFn          CleanFunc
+	refreshStream    <-chan RefreshEvent
+	refreshing       bool
+	refreshDone      int
+	refreshTotal     int
+	refreshError     string
 }
 
 type colRange struct {
@@ -86,9 +94,14 @@ type colRange struct {
 }
 
 func Run(projects []pmodel.Project, cleanFn CleanFunc, refreshFn RefreshFunc) (string, error) {
+	return RunWithFilter(projects, cleanFn, refreshFn, "")
+}
+
+func RunWithFilter(projects []pmodel.Project, cleanFn CleanFunc, refreshFn RefreshFunc, initialFilter string) (string, error) {
 	base := append([]pmodel.Project(nil), projects...)
 	m := model{
 		projects: base,
+		filter:   strings.TrimSpace(initialFilter),
 		sortBy:   sortByLastUpdated,
 		sortDesc: true,
 		cleanFn:  cleanFn,
@@ -196,15 +209,28 @@ func (m *model) applyRefresh(event RefreshEvent) {
 }
 
 func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.confirmingClean {
+	if m.selectingOpener {
+		return m.handleOpenerKey(msg)
+	}
+
+	if m.renaming {
+		return m.handleRenameKey(msg)
+	}
+
+	if m.confirmingClean || m.confirmingDelete {
 		if msg.Type == tea.KeyEsc {
 			m.confirmingClean = false
-			m.status = "Limpieza cancelada."
+			m.confirmingDelete = false
+			m.status = "Accion cancelada."
 			return m, nil
 		}
 
 		if msg.Type == tea.KeyEnter {
-			m.executeClean()
+			if m.confirmingClean {
+				m.executeClean()
+			} else {
+				m.executeDelete()
+			}
 			return m, nil
 		}
 
@@ -212,10 +238,15 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			r := strings.ToLower(msg.String())
 			switch r {
 			case "y", "s":
-				m.executeClean()
+				if m.confirmingClean {
+					m.executeClean()
+				} else {
+					m.executeDelete()
+				}
 			case "n":
 				m.confirmingClean = false
-				m.status = "Limpieza cancelada."
+				m.confirmingDelete = false
+				m.status = "Accion cancelada."
 			}
 			return m, nil
 		}
@@ -231,6 +262,15 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyCtrlL:
 		m.startCleanConfirm()
+		return m, nil
+	case tea.KeyCtrlD:
+		m.startDeleteConfirm()
+		return m, nil
+	case tea.KeyCtrlN:
+		m.startRename()
+		return m, nil
+	case tea.KeyCtrlO:
+		m.startOpenerSelect()
 		return m, nil
 	case tea.KeyF1:
 		m.setSortColumn(sortByName)
@@ -368,8 +408,71 @@ func (m *model) startCleanConfirm() {
 	}
 
 	target := m.filtered[m.cursor]
+	m.confirmingDelete = false
+	m.renaming = false
+	m.selectingOpener = false
 	m.confirmingClean = true
 	m.status = fmt.Sprintf("Confirmar limpieza de %s (%s)? y/n", target.Name, strings.Join(disk.DefaultCleanTargets, ", "))
+}
+
+func (m *model) startDeleteConfirm() {
+	if len(m.filtered) == 0 {
+		m.status = "No hay proyecto seleccionado para eliminar."
+		return
+	}
+
+	target := m.filtered[m.cursor]
+	m.confirmingClean = false
+	m.renaming = false
+	m.selectingOpener = false
+	m.confirmingDelete = true
+	m.status = fmt.Sprintf("Confirmar eliminacion de %s? y/n", target.Name)
+}
+
+func (m *model) startRename() {
+	if len(m.filtered) == 0 {
+		m.status = "No hay proyecto seleccionado para renombrar."
+		return
+	}
+
+	target := m.filtered[m.cursor]
+	m.confirmingClean = false
+	m.confirmingDelete = false
+	m.selectingOpener = false
+	m.renaming = true
+	m.renameInput = target.Name
+	m.status = fmt.Sprintf("Renombrar %s: escribe nuevo nombre y Enter", target.Name)
+}
+
+func (m *model) startOpenerSelect() {
+	if len(m.filtered) == 0 {
+		m.status = "No hay proyecto seleccionado para abrir."
+		return
+	}
+
+	openers := detectedOpeners()
+	if len(openers) == 0 {
+		m.status = "No hay openers disponibles."
+		return
+	}
+
+	preferred := loadPreferredOpener()
+	preferred = normalizeOpenerAlias(preferred)
+	cursor := 0
+	for i, opener := range openers {
+		if opener == preferred {
+			cursor = i
+			break
+		}
+	}
+
+	m.confirmingClean = false
+	m.confirmingDelete = false
+	m.renaming = false
+	m.selectingOpener = true
+	m.openerOptions = openers
+	m.openerCursor = cursor
+	m.status = "Seleccionar opener: Enter abre | Esc cancela"
 }
 
 func (m *model) executeClean() {
@@ -405,6 +508,121 @@ func (m *model) executeClean() {
 	m.status = message
 }
 
+func (m *model) executeDelete() {
+	m.confirmingDelete = false
+	if len(m.filtered) == 0 {
+		m.status = "No hay proyecto seleccionado para eliminar."
+		return
+	}
+
+	target := m.filtered[m.cursor]
+	if err := deleteProjectByPath(target.Path); err != nil {
+		m.status = fmt.Sprintf("Eliminacion fallida: %v", err)
+		return
+	}
+
+	m.removeProjectByPath(target.Path)
+	m.applyFilter()
+	m.status = fmt.Sprintf("Proyecto eliminado: %s", target.Name)
+}
+
+func (m model) handleRenameKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.Type {
+	case tea.KeyEsc:
+		m.renaming = false
+		m.renameInput = ""
+		m.status = "Renombrado cancelado."
+		return m, nil
+	case tea.KeyEnter:
+		m.applyRename()
+		return m, nil
+	case tea.KeyBackspace, tea.KeyDelete:
+		if m.renameInput != "" {
+			m.renameInput = trimLastRune(m.renameInput)
+		}
+		m.status = "Nuevo nombre: " + m.renameInput
+		return m, nil
+	case tea.KeyRunes:
+		m.renameInput += msg.String()
+		m.status = "Nuevo nombre: " + m.renameInput
+		return m, nil
+	default:
+		return m, nil
+	}
+}
+
+func (m *model) applyRename() {
+	if len(m.filtered) == 0 {
+		m.renaming = false
+		m.status = "No hay proyecto seleccionado para renombrar."
+		return
+	}
+
+	target := m.filtered[m.cursor]
+	newName := strings.TrimSpace(m.renameInput)
+	if newName == "" {
+		m.status = "Nombre invalido."
+		return
+	}
+
+	if newName == target.Name {
+		m.renaming = false
+		m.renameInput = ""
+		m.status = "Sin cambios de nombre."
+		return
+	}
+
+	if err := renameProject(target.Name, newName); err != nil {
+		m.status = fmt.Sprintf("Renombrado fallido: %v", err)
+		return
+	}
+
+	target.Name = newName
+	m.replaceProject(target)
+	m.applyFilter()
+	m.moveCursorToPath(target.Path)
+	m.renaming = false
+	m.renameInput = ""
+	m.status = fmt.Sprintf("Proyecto renombrado: %s", newName)
+}
+
+func (m model) handleOpenerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.Type {
+	case tea.KeyEsc:
+		m.selectingOpener = false
+		m.status = "Apertura cancelada."
+		return m, nil
+	case tea.KeyUp:
+		if m.openerCursor > 0 {
+			m.openerCursor--
+		}
+		return m, nil
+	case tea.KeyDown:
+		if m.openerCursor < len(m.openerOptions)-1 {
+			m.openerCursor++
+		}
+		return m, nil
+	case tea.KeyEnter:
+		if len(m.filtered) == 0 || len(m.openerOptions) == 0 {
+			m.selectingOpener = false
+			return m, nil
+		}
+
+		target := m.filtered[m.cursor]
+		opener := m.openerOptions[m.openerCursor]
+		if err := openProjectWith(target.Path, opener); err != nil {
+			m.status = fmt.Sprintf("No se pudo abrir: %v", err)
+		} else {
+			m.status = fmt.Sprintf("Abriendo %s con %s", target.Name, openerDisplayName(opener))
+		}
+		m.selectingOpener = false
+		_ = savePreferredOpener(opener)
+		return m, nil
+	default:
+		return m, nil
+	}
+}
+
 func (m *model) replaceProject(updated pmodel.Project) {
 	for i := range m.projects {
 		if m.projects[i].Path == updated.Path {
@@ -414,6 +632,16 @@ func (m *model) replaceProject(updated pmodel.Project) {
 	}
 
 	m.projects = append(m.projects, updated)
+}
+
+func (m *model) removeProjectByPath(path string) {
+	keep := m.projects[:0]
+	for _, project := range m.projects {
+		if project.Path != path {
+			keep = append(keep, project)
+		}
+	}
+	m.projects = keep
 }
 
 func (m *model) moveCursorToPath(path string) {
@@ -442,11 +670,11 @@ func (m model) View() string {
 		b.WriteString(m.filter)
 	}
 	b.WriteString("\n")
-	b.WriteString(helpStyle.Render("Enter abre shell | Ctrl+L limpiar | clic titulos ordenar | F1..F6 columna | Ctrl+R invertir | Esc salir"))
+	b.WriteString(helpStyle.Render("Enter shell | Ctrl+L limpiar | Ctrl+D eliminar | Ctrl+N renombrar | Ctrl+O abrir | Esc salir"))
 	b.WriteString("\n")
 	b.WriteString(helpStyle.Render(fmt.Sprintf("Orden actual: %s (%s)", m.sortColumnTitle(m.sortBy), m.sortDirectionLabel())))
 	b.WriteString("\n")
-	b.WriteString(buttonStyle.Render(" Limpiar seleccionado (Ctrl+L) "))
+	b.WriteString(buttonStyle.Render(" Limpiar (Ctrl+L) | Eliminar (Ctrl+D) | Renombrar (Ctrl+N) | Abrir (Ctrl+O) "))
 	b.WriteString("\n")
 
 	if m.refreshing {
@@ -463,12 +691,29 @@ func (m model) View() string {
 	}
 
 	if m.status != "" {
-		if m.confirmingClean {
+		if m.confirmingClean || m.confirmingDelete || m.renaming || m.selectingOpener {
 			b.WriteString(warnStyle.Render(m.status))
 		} else {
 			b.WriteString(statusStyle.Render(m.status))
 		}
 		b.WriteString("\n")
+	}
+
+	if m.selectingOpener && len(m.openerOptions) > 0 {
+		b.WriteString(helpStyle.Render("Openers detectados:"))
+		b.WriteString("\n")
+		for i, opener := range m.openerOptions {
+			line := "  " + openerDisplayName(opener)
+			if i == m.openerCursor {
+				line = "> " + openerDisplayName(opener)
+			}
+			if i == m.openerCursor {
+				b.WriteString(activeRowStyle.Render(line))
+			} else {
+				b.WriteString(rowStyle.Render(line))
+			}
+			b.WriteString("\n")
+		}
 	}
 
 	b.WriteString("\n")
@@ -521,19 +766,7 @@ func (m model) View() string {
 }
 
 func (m *model) applyFilter() {
-	needle := strings.ToLower(strings.TrimSpace(m.filter))
-	if needle == "" {
-		m.filtered = append([]pmodel.Project(nil), m.projects...)
-	} else {
-		m.filtered = m.filtered[:0]
-		for _, p := range m.projects {
-			pathView := compactHomePath(p.Path)
-			haystack := strings.ToLower(p.Name + " " + p.Path + " " + pathView + " " + p.Branch + " " + p.Commit + " " + disk.HumanBytes(p.SizeBytes))
-			if strings.Contains(haystack, needle) {
-				m.filtered = append(m.filtered, p)
-			}
-		}
-	}
+	m.filtered = FilterProjects(m.projects, m.filter)
 
 	m.sortFiltered()
 
@@ -543,6 +776,24 @@ func (m *model) applyFilter() {
 	if m.cursor < 0 {
 		m.cursor = 0
 	}
+}
+
+func FilterProjects(projects []pmodel.Project, filter string) []pmodel.Project {
+	needle := strings.ToLower(strings.TrimSpace(filter))
+	if needle == "" {
+		return append([]pmodel.Project(nil), projects...)
+	}
+
+	filtered := make([]pmodel.Project, 0, len(projects))
+	for _, p := range projects {
+		pathView := compactHomePath(p.Path)
+		haystack := strings.ToLower(p.Name + " " + p.Path + " " + pathView + " " + p.Branch + " " + p.Commit + " " + disk.HumanBytes(p.SizeBytes))
+		if strings.Contains(haystack, needle) {
+			filtered = append(filtered, p)
+		}
+	}
+
+	return filtered
 }
 
 func (m *model) sortFiltered() {
@@ -748,6 +999,128 @@ func compareInt64(a, b int64) int {
 		return 1
 	}
 	return 0
+}
+
+func detectedOpeners() []string {
+	openers := make([]string, 0, 5)
+
+	detectors := map[string]string{
+		"codex":      "codex",
+		"codium":     "codium",
+		"opencode":   "opencode",
+		"terminator": "terminator",
+		"vscode":     "code",
+		"zed":        "zed",
+	}
+
+	for label, bin := range detectors {
+		if _, err := exec.LookPath(bin); err == nil {
+			openers = append(openers, label)
+		}
+	}
+
+	if _, err := exec.LookPath("xdg-open"); err == nil {
+		openers = append(openers, "explorer")
+	}
+
+	sort.Strings(openers)
+	return openers
+}
+
+func loadPreferredOpener() string {
+	st, err := store.OpenDefaultReadOnly()
+	if err != nil {
+		return ""
+	}
+	defer st.Close()
+
+	opener, err := st.PreferredOpener()
+	if err != nil {
+		return ""
+	}
+
+	return opener
+}
+
+func savePreferredOpener(opener string) error {
+	st, err := store.OpenDefault()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	return st.SavePreferredOpener(opener)
+}
+
+func deleteProjectByPath(path string) error {
+	st, err := store.OpenDefault()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	ok, err := st.DeleteByPath(path)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return store.ErrNotFound
+	}
+
+	return nil
+}
+
+func renameProject(oldName, newName string) error {
+	st, err := store.OpenDefault()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	return st.Rename(oldName, newName)
+}
+
+func openProjectWith(path, opener string) error {
+	var cmd *exec.Cmd
+	switch opener {
+	case "explorer":
+		cmd = exec.Command("xdg-open", path)
+	case "vscode":
+		cmd = exec.Command("code", path)
+	case "codium":
+		cmd = exec.Command("codium", path)
+	case "terminator":
+		cmd = exec.Command("terminator", "--working-directory", path)
+	default:
+		cmd = exec.Command(opener, path)
+		cmd.Dir = path
+	}
+
+	return cmd.Start()
+}
+
+func openerDisplayName(opener string) string {
+	switch opener {
+	case "vscode":
+		return "VSCode (code)"
+	case "codium":
+		return "VSCodium (codium)"
+	case "explorer":
+		return "Explorer (xdg-open)"
+	case "terminator":
+		return "Terminator"
+	default:
+		return opener
+	}
+}
+
+func normalizeOpenerAlias(opener string) string {
+	switch opener {
+	case "code":
+		return "vscode"
+	default:
+		return opener
+	}
 }
 
 func trimLastRune(s string) string {

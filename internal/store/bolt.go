@@ -21,7 +21,11 @@ var (
 var (
 	projectsBucket = []byte("projects")
 	pathsBucket    = []byte("paths")
+	metaBucket     = []byte("meta")
 )
+
+var lastPathKey = []byte("last_path")
+var preferredOpenerKey = []byte("preferred_opener")
 
 type BoltStore struct {
 	db *bbolt.DB
@@ -68,6 +72,9 @@ func openDefault(readOnly bool) (*BoltStore, error) {
 			return e
 		}
 		if _, e := tx.CreateBucketIfNotExists(pathsBucket); e != nil {
+			return e
+		}
+		if _, e := tx.CreateBucketIfNotExists(metaBucket); e != nil {
 			return e
 		}
 		return nil
@@ -277,6 +284,74 @@ func (s *BoltStore) Rename(oldName, newName string) error {
 
 		return nil
 	})
+}
+
+func (s *BoltStore) SaveLastPath(path string) error {
+	if path == "" {
+		return fmt.Errorf("la ruta es obligatoria")
+	}
+
+	return s.db.Update(func(tx *bbolt.Tx) error {
+		meta := tx.Bucket(metaBucket)
+		return meta.Put(lastPathKey, []byte(path))
+	})
+}
+
+func (s *BoltStore) LastPath() (string, error) {
+	var path string
+	err := s.db.View(func(tx *bbolt.Tx) error {
+		meta := tx.Bucket(metaBucket)
+		if meta == nil {
+			return ErrNotFound
+		}
+
+		raw := meta.Get(lastPathKey)
+		if raw == nil {
+			return ErrNotFound
+		}
+
+		path = string(raw)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	return path, nil
+}
+
+func (s *BoltStore) SavePreferredOpener(opener string) error {
+	if opener == "" {
+		return fmt.Errorf("el opener es obligatorio")
+	}
+
+	return s.db.Update(func(tx *bbolt.Tx) error {
+		meta := tx.Bucket(metaBucket)
+		return meta.Put(preferredOpenerKey, []byte(opener))
+	})
+}
+
+func (s *BoltStore) PreferredOpener() (string, error) {
+	var opener string
+	err := s.db.View(func(tx *bbolt.Tx) error {
+		meta := tx.Bucket(metaBucket)
+		if meta == nil {
+			return ErrNotFound
+		}
+
+		raw := meta.Get(preferredOpenerKey)
+		if raw == nil {
+			return ErrNotFound
+		}
+
+		opener = string(raw)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	return opener, nil
 }
 
 func defaultDBPath() (string, error) {
