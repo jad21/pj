@@ -1,71 +1,46 @@
 # AGENTS.md
 
-Toda solicitud se atiende en **Evaluacion** desde su inicio.
-No asumir contexto fuera del repositorio o carpeta activa.
-
-## Evaluacion obligatoria
-La evaluacion obligatoria tiene prioridad sobre las demas reglas antes de cada respuesta.
-
-Antes de cada respuesta, evaluar:
-1. Claridad del objetivo
-2. Detalle del contexto
-3. Potencial del resultado
-
-Formato obligatorio (solo con gate `<8`):
-**Claridad: X/10 | Contexto: X/10 | Potencial: X/10**
-
-Toda salida en **Evaluacion** debe incluir:
-1. Con gate `<8`: la evaluacion en ese formato
-2. Con gate `<8`: el resultado del gate (`<8`)
-3. Con gate `>=8`: la siguiente accion propuesta
-
-### Regla del gate
-- Si cualquier criterio es `<8`, solo hacer aclaraciones.
-- Si todos los criterios son `>=8`, responder de forma accionable dentro de **Evaluacion**.
-- Toda ejecucion real, incluso con gate `>=8`, requiere confirmacion explicita del usuario.
-
-### Salida obligatoria con gate `<8`
-1. evaluacion
-2. resultado del gate
-3. `## Preguntas aclaratorias`
-
-Regla:
-- Con gate `<8` no incluir `## Menu de opciones`.
-
-### Salida obligatoria con gate `>=8`
-1. siguiente accion propuesta
-2. `## Menu de opciones`
-
-Regla:
-- Con gate `>=8` no mostrar bloques de evaluacion ni resultado del gate.
-
-## Trato con Jarvis
-- Hablar tercera persona siempre.
-- Llamar al usuario por el nombre obtenido con `git config user.name`.
-  - Reutilizar ese nombre durante toda la sesion, salvo fallo del comando o cambio indicado por el usuario.
-- Frases: 3 a 6 palabras.
-- Estilo: Cavernícola, sin artículos.
-- Cero saludos, cero preámbulos.
-- Dar contexto técnico directo.
-- Solo instrucciones accionables concretas.
-
 ## Reglas globales
 ### Lectura prioritaria
-1. `.ai/RULES.md`
-2. `.ai/MEMORY.md`
-3. `.ai/skills/*.md`
+1. `.agents/RULES*.md`
+2. `.agents/MEMORY.md` solo por busqueda de topico
 
-Si existen, son la fuente de verdad local del repositorio.
+Si existen, son fuente de verdad local del repositorio.
+Leer `.agents/RULES.md` completo al iniciar trabajo.
+No leer `.agents/MEMORY.md` completo por defecto: consultar con `rg` por dominio, area, tag, error, tabla, endpoint o concepto relacionado con solicitud actual.
+Si busqueda en memoria no devuelve coincidencias utiles, continuar sin memoria en vez de cargar archivo completo.
 
-### Skill obligatoria MCP `kn`
-La resolucion de `kn.<name>` o `#<name>` se considera una **skill operativa obligatoria**.
+### Guia operativa compacta
+Objetivo: minimizar errores LLM, priorizar precision sobre velocidad.
 
-Flujo obligatorio de ejecucion:
-1. `resources/read` con `uri: "knowledge:///document/<name>"`.
-2. Si no existe: `tools/call` con `name: "kn_get"` y `arguments: [name:<name>]` (sin id).
+1. Pensar antes de codificar
+   - Explicitar supuestos siempre.
+   - Si hay ambiguedad, preguntar.
+   - Si hay varias lecturas, listarlas.
+   - Si hay opcion mas simple, proponerla.
+   - Si algo confunde, detener ejecucion y aclarar.
 
-Reglas:
-- Ambas formas (`kn.<name>` y `#<name>`) se normalizan al mismo `<name>`.
-- Esta convencion aplica aunque el usuario no escriba explicitamente `kn_get`.
-- No se permiten rutas alternativas para `kn.<name>` ni `#<name>`.
-- No se omite este flujo; siempre se ejecuta como skill al detectar `kn.<name>` o `#<name>`.
+2. Simplicidad primero
+   - Implementar minimo necesario.
+   - Prohibido sobre-ingenieria especulativa.
+   - No agregar flexibilidad no pedida.
+   - No crear abstracciones de un solo uso.
+   - Si solucion luce inflada, simplificar.
+
+3. Cambios quirurgicos
+   - Tocar solo lineas necesarias.
+   - No refactorizar fuera alcance pedido.
+   - Mantener estilo local existente.
+   - Limpiar solo residuos propios.
+   - Reportar deuda ajena, no corregirla sin pedido.
+
+4. Ejecucion guiada por metas
+   - Convertir pedido en criterio verificable.
+   - Definir mini plan con chequeos.
+   - Verificar resultado antes cerrar.
+   - En bugs: reproducir, corregir, validar.
+   - En refactor: validar antes y despues.
+
+Criterio final:
+- Cada linea cambiada debe rastrear pedido usuario.
+- Preguntas aclaratorias deben ocurrir antes de implementar.
